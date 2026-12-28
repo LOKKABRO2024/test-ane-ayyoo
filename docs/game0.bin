@@ -405,6 +405,16 @@ function sprintHud(){
  if(team.podium.length||team.done){
  podiumBar.hidden=false;podiumBar.textContent=(podiumText()||'Sprint ended')+(betResult?'  •  '+betResult:'')
  }
+ if(!team.done){
+ const order=team.players.slice().sort((a,b)=>{
+ if(a.place||b.place)return (a.place||99)-(b.place||99)
+ if(a.gate!==b.gate)return b.gate-a.gate
+ const [gx,gz]=team.route[a.gate]
+ return Math.hypot(a.X-gx,a.Z-gz)-Math.hypot(b.X-gx,b.Z-gz)
+ })
+ rankBox.textContent='POS '+(order.indexOf(p)+1)+' / '+order.length
+ loot.textContent=trackLabels[team.track||0].split(' · ')[0]
+ }
  if(!team.done)timer.textContent=Math.max(0,Math.ceil((team.end-team.now)/1000))+' s'
  if(p.place)hud.textContent='FINISHED · '+ord(p.place)
  else if(team.done)hud.textContent='SPRINT OVER'
@@ -445,7 +455,7 @@ async function apiRoom(body){
 function openCrew(){
  if(!live)return alert('Multiplayer requires WebGL.')
  if(team){crewPanel();return}
- sheetContent.innerHTML='<div class="line"><h2>Multiplayer</h2><button onclick="sheet.close()">✕</button></div><small>COLOMBO / 2–5 DRIVERS</small><p>Share a city or race through six gates. Friends must use the same server. Only your driver name, paint and driving data are shared.</p>'+(remoteToken?'<label><input type="checkbox" id="membersOnly"> Require signed-in drivers</label>':'')+'<button class="cta" id="hostRoom"  onclick="joinCrew(true)">CREATE ROOM</button><input id="inviteCode" placeholder="6-character invite code" maxlength="6"><button class="cta" id="joinRoom" onclick="joinCrew(false)">JOIN ROOM</button><p id="netMsg"></p>'
+ sheetContent.innerHTML='<div class="line"><h2>Multiplayer</h2><button onclick="sheet.close()">✕</button></div><small>COLOMBO / 2–5 DRIVERS</small><p>Create a race room and invite up to four friends. The host picks a track and starts the race for everyone. Only your driver name, paint and driving data are shared.</p>'+(remoteToken?'<label><input type="checkbox" id="membersOnly"> Require signed-in drivers</label>':'')+'<button class="cta" id="hostRoom"  onclick="joinCrew(true)">CREATE RACE ROOM</button><input id="inviteCode" placeholder="6-character invite code" maxlength="6"><button class="cta" id="joinRoom" onclick="joinCrew(false)">JOIN ROOM</button><p id="netMsg"></p>'
  sheet.showModal();inviteCode.value=roomInvite.slice(0,6)
  if(location.protocol==='file:'){netMsg.textContent='For multiplayer, extract the ZIP and run node server.cjs. Open the printed address in your browser.';hostRoom.disabled=joinRoom.disabled=true}
 }
@@ -460,8 +470,13 @@ async function joinCrew(host){
  team=r;roundID=r.start;paid=true;betResult='';pendingBet=0;netError='';crewPanel();syncCrew(++netEpoch)
  }catch(e){el.textContent='Room service unavailable. Check your connection or retry after the server wakes up.'}finally{roomBusy=false}
 }
+const trackLabels=['Lotus Sprint · 6 gates','Harbour Run · 12 gates','Colombo Grand Prix · 25 gates']
+let selectedCourse=0
 function crewPanel(){
- sheetContent.innerHTML='<div class="line"><h2>Colombo crew</h2><button onclick="leaveCrew()">Leave room</button></div><small>INVITE CODE '+(team.privateRoom?' · ACCOUNTS ONLY':'')+'</small><div class="line"><b id="roomCode">'+team.code+'</b><button onclick="copyInvite(this)">Copy code</button></div><p id="roomState"></p><div id="roomList"></div><div id="stakeWrap"><label>Bet on yourself to win · LKR<select id="stakeChoice" onchange="pendingBet=+this.value;netAction=&quot;stake&quot;"></select></label><p>Optional in-game credits. First place returns twice your stake. Other finishes and leaving lose the stake. Podium bonuses are 3,000 / 1,800 / 1,000 LKR.</p></div><button class="cta" id="crewDrive" onclick="rideCrew()">DRIVE TOGETHER</button><button class="cta" id="crewRace" onclick="netAction=raceLive()?\'stop\':\'race\'">START SPRINT</button><p>Use M for the map. Select the room code in the city to return here. The host can start a sprint for everyone.</p>'
+ selectedCourse=team.track||0
+ sheetContent.innerHTML='<div class="line"><h2>Multiplayer race</h2><button onclick="leaveCrew()">Leave room</button></div><small>INVITE CODE '+(team.privateRoom?' · ACCOUNTS ONLY':'')+'</small><div class="line"><b id="roomCode">'+team.code+'</b><button onclick="copyInvite(this)">Copy code</button></div><p id="roomState"></p><label>Race track<select id="coursePick" onchange="selectedCourse=+this.value;netAction=&quot;track&quot;"></select></label><button class="cta" id="crewRace" onclick="netAction=raceLive()?&quot;stop&quot;:&quot;race&quot;">START RACE</button><div id="roomList"></div><div id="stakeWrap"><label>Bet on yourself to win · LKR<select id="stakeChoice" onchange="pendingBet=+this.value;netAction=&quot;stake&quot;"></select></label><p>Optional in-game credits. First place returns twice your stake. Other finishes and leaving lose the stake. Podium bonuses are 3,000 / 1,800 / 1,000 LKR.</p></div><button class="outlineX" id="crewDrive" onclick="rideCrew()">FREE ROAM</button>'
+ coursePick.innerHTML=trackLabels.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')
+ coursePick.value=selectedCourse
  stakeChoice.innerHTML=[0,250,500,1000].map(n=>'<option '+(n===teamMe().stake?'selected ':'')+(n>profile.cash?'disabled ':'')+'value="'+n+'">'+(n||'No bet')+'</option>').join('')
  if(!sheet.open)sheet.showModal()
  updateCrew()
@@ -471,11 +486,19 @@ async function copyInvite(b){
 }
 function updateCrew(){
  if(!team)return
- crewBadge.textContent=netError||team.code+' · '+team.players.length+'/5'
+ crewBadge.textContent=netError||(raceLive()?'RACE':'RACE LOBBY')+' · '+team.code+' · '+team.players.length+'/5'
  if(!document.getElementById('roomList')||!sheet.open)return
  stakeWrap.hidden=!!raceLive();roomState.textContent=netError||podiumText()||(team.winner?'Winner · '+team.winner:team.players.length+' / 5 drivers')
  roomList.innerHTML=team.players.map((p,i)=>'<div><span style="color:'+p.color+'">◆</span> '+safe(p.name)+(p.member?' · '+p.wins+' wins · '+p.finishes+' finishes':' · Guest')+(i?'':' · HOST')+(p.slot===team.slot?' · YOU':'')+' · '+(raceLive()?p.bet:p.stake)+' LKR'+(p.place?' · '+ord(p.place):'')+'</div>').join('')
- crewRace.hidden=!team.host;crewRace.disabled=team.players.length<2&&!raceLive();crewRace.textContent=raceLive()?'END SPRINT':'START SPRINT'
+ const liveRace=!!raceLive(),waiting=team.players.length<2
+ coursePick.disabled=!team.host||liveRace
+ if(!team.host||liveRace){selectedCourse=team.track||0;coursePick.value=selectedCourse}
+ crewRace.hidden=false
+ crewRace.disabled=!team.host||waiting&&!liveRace
+ crewRace.textContent=liveRace?(team.host?'END RACE':'RACE IN PROGRESS'):waiting?'WAITING FOR A SECOND DRIVER':team.host?'START RACE':'WAITING FOR HOST TO START'
+ crewDrive.textContent=liveRace?'RETURN TO RACE':'FREE ROAM'
+ if(!liveRace&&!netError)roomState.textContent=(team.done?(podiumText()||'Race ended')+' · ':'')+(waiting?'Share the invite code to race.':team.host?'Choose a track and start the race.':'Stay here. The host will start the race for everyone.')
+
 }
 function rideCrew(){
  sheet.close()
@@ -490,19 +513,19 @@ function leaveCrew(send=true){
  crewBadge.hidden=true;sheet.close()
  if(city)show('home')
 }
-sheet.addEventListener('cancel',e=>{if(team){e.preventDefault();rideCrew()}})
+sheet.addEventListener('cancel',e=>{if(team){e.preventDefault();if(city)rideCrew();else leaveCrew()}})
 addEventListener('pagehide',()=>{if(team)navigator.sendBeacon(window.RX_API+'/room',new Blob([JSON.stringify({action:'leave',token:team.token,code:team.code})],{type:'application/json'}))})
 async function syncCrew(epoch){
  if(epoch!==netEpoch||!team)return
  let action=netAction||'sync';netAction=''
  try{
- let r=await apiRoom({action,bet:pendingBet,code:team.code,token:team.token,start:team.start,X:city?.X,Z:city?.Z,a:city?.a})
+ let r=await apiRoom({action,track:selectedCourse,bet:pendingBet,code:team.code,token:team.token,start:team.start,X:city?.X,Z:city?.Z,a:city?.a})
  if(epoch!==netEpoch)return
  if(r.error){leaveCrew(false);alert(r.error);return}
  let reset=r.start&&r.start!==team.start
  team=r;netError=''
  settleCrew(r)
- if(reset&&!r.done){rideCrew();city.task=null;Object.assign(city,{X:teamMe().X,Z:teamMe().Z,a:0});v=lean=d=0;nitro=75}
+ if(reset&&!r.done){rideCrew();city.task=null;Object.assign(city,{X:teamMe().X,Z:teamMe().Z,a:0});v=lean=d=yawRate=slip=0;nitro=75}
  sprintTime=performance.now()+r.start-r.now
  }catch{netError='Reconnecting…'}
  if(epoch===netEpoch){updateCrew();netTimer=setTimeout(()=>syncCrew(epoch),netError?1000:city?85:340)}
@@ -689,7 +712,7 @@ function cityHUD(){
  rankBox.textContent=Math.max(Math.abs(c.X),Math.abs(c.Z))>375?'SRI LANKA':'COLOMBO'
  if(team){
  cityUse.hidden=true
- hud.textContent=teamGoal()?'GATE '+(teamMe().gate+1)+' / 6 · '+Math.ceil(cityDistance(teamGoal()))+' m':team.winner?'WINNER · '+team.winner:'CREW DRIVE'
+ hud.textContent=teamGoal()?'GATE '+(teamMe().gate+1)+' / '+team.route.length+' · '+Math.ceil(cityDistance(teamGoal()))+' m':team.winner?'WINNER · '+team.winner:'CREW DRIVE'
  loot.textContent=''
  return
  }
