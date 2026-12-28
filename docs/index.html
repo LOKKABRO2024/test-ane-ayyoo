@@ -9,7 +9,7 @@
  if(url.protocol!=='https:' && url.hostname!=='127.0.0.1') throw Error('Use an HTTPS game server.')
  window.RX_API=url.origin
  const parts=await Promise.all([0,1,2,3].map(async i=>{
-  const r=await fetch('./game'+i+'.bin?v=race3')
+  const r=await fetch('./game'+i+'.bin?v=solo100')
   if(!r.ok)throw Error('Game file missing. Check the docs folder.')
   const bytes=await r.arrayBuffer()
   document.querySelector('progress').value++

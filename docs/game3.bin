@@ -228,9 +228,9 @@ BX8EXmwPLLHX7qkg0u8JvnovamIpbwQA388G7p4PfHISPuSQ0F8Xzpe/k2I2TwhAwY8fXpxPlaInrutA
  model.traverse(o=>{if(o.material===mats[0])o.material=paint;if(o.material===fender)o.material=side})
  group.npcMaterials=[paint,side];group.npcId=id;group.tint=color;group.npcShell=model;group.add(model)
  }
- const racers=drivers.map(([label,tint],i)=>{
+ const racers=drivers.concat([["DRIVER","#ffffff"]]).map(([label,tint],i)=>{
  let group=new T.Group();roadScene.add(group)
- let shell=buildCar([3,1,2][i]);group.add(shell);shell.position.y=.29
+ let shell=buildCar([3,1,2,3][i]);group.add(shell);shell.position.y=.29
  let bodyPaint=mats[0].clone(),side=fender.clone();bodyPaint.uniforms.paint.value.set(tint);side.uniforms.paint.value.set(tint)
  shell.traverse(o=>{if(o.material===mats[0])o.material=bodyPaint;if(o.material===fender)o.material=side})
  for(let k of [-1,1]){
@@ -293,8 +293,14 @@ BX8EXmwPLLHX7qkg0u8JvnovamIpbwQA388G7p4PfHISPuSQ0F8Xzpe/k2I2TwhAwY8fXpxPlaInrutA
  if(Z< -9)Z+=360
  let sign=signs[race]??=roadSign(events[race],race);sign.visible=(activity||Math.abs((Z+d)/cpStep()-Math.round((Z+d)/cpStep()))*cpStep()>27)&&Z<fog.far&&(activity||Z+d<events[race][1]-75);sign.position.set(curve(Z),0,-Z);sign.rotation.y=yaw(Z)
  racers.forEach(({group,badge},i)=>{
- if(activity){group.visible=false;return}
+ if(activity||!rivals[i]){group.visible=false;return}
  let r=rivals[i],z=r.z-d
+ if(badge.userData.name!==r.name){
+  badge.userData.name=r.name
+  let tex=badge.material.map,g=tex.image.getContext('2d')
+  g.fillStyle='#08101d';g.fillRect(0,0,256,68);g.fillStyle=r.color;g.fillRect(0,60,256,8)
+  g.font='italic bold 39px Arial';g.textAlign='center';g.fillText(r.name,128,46,244);tex.needsUpdate=true
+ }
  group.visible=z> -3.4&&z<fog.far
  if(!group.visible)return
  dressNPC(group,r.model,r.color,badge);group.npcShell.visible=Math.abs(r.l-x)>.6||Math.abs(z)>4.5
@@ -855,14 +861,14 @@ function loop(now){
  if(activity&&!city)moveExtra(dt)
  profile.miles=(profile.miles||0)+Math.min(Math.abs(v*dt),Math.abs(d-before));profile.peak=Math.max(profile.peak||0,Math.round(v*3.6))
  if(elapsed>nextSave){save();nextSave+=6}
- if(!activity&&shield<=0&&traffic.some(a=>Math.abs(a.z-d)<4.25&&Math.abs(x-a.l)<.54))respawn()
- if(!city)remember()
+ if(!activity&&(!roadSession||d<len)&&shield<=0&&traffic.some(a=>Math.abs(a.z-d)<4.25&&Math.abs(x-a.l)<.54))respawn()
+ if(!city&&!roadSession)remember()
  }
  if(mode==='run'){
  instruments(name,len)
  if(live)engine();else draw();routeHUD(len);if(city)cityHUD();podiumBar.hidden=true;if(team)sprintHud()
  if(!watching){
- if(!activity&&(hit||d>=len||elapsed>=limit()))show(hit?'crash':d>=len&&elapsed<=limit()?'win':'lost')
+ if(!roadSession&&!activity&&(hit||d>=len||elapsed>=limit()))show(hit?'crash':d>=len&&elapsed<=limit()?'win':'lost')
  if(activity===2&&(busted>=3||evaded>=4))show(busted>=3?'busted':'escaped')
  }}
  }

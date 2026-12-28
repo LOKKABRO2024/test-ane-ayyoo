@@ -3,6 +3,10 @@ const port=Number(process.env.PORT||8080),rooms=new Map(),html=Buffer.concat([0,
 const sprint=[[0,0],[120,0],[120,-240],[-120,-240],[-120,120],[0,120]]
 const harbor=[[0,120],[120,120],[240,120],[240,0],[240,-120],[120,-120],[0,-120],[-120,-120],[-120,0],[-120,120],[-120,240],[0,240]]
 const courses=[sprint,harbor,[[0,120],[0,0],[120,0],[120,-120],[240,-120],[240,-240],[120,-240],[0,-240],[-120,-240],[-240,-240],[-240,-120],[-240,0],[-120,0],[-120,120],[-240,120],[-240,240],[-120,240],[0,240],[120,240],[240,240],[240,120],[120,120],[0,120],[0,0],[0,-120]]]
+const roads=Array.from({length:100},(_,i)=>({
+ length:2500+Math.round((100*i+7500*(i/99)**2+100*i/99)/10)*10,
+ checkpoints:25+Math.round(75*i/99)
+}))
 function sweep(){
  for(const [code,r] of rooms){
   for(const [token,p] of r.members)if(Date.now()-p.seen>30000)r.members.delete(token)
@@ -20,7 +24,7 @@ function game(b){
  if(action==='create'){
   if(rooms.size>=100)return {error:'Server full'}
   do{code=crypto.randomBytes(3).toString('hex').toUpperCase()}while(rooms.has(code))
-  rooms.set(code,{track:0,privateRoom:!!b.privateRoom,members:new Map(),start:0,winner:'',podium:[],end:0,done:false})
+  rooms.set(code,{track:b.roadReady?3:0,privateRoom:!!b.privateRoom,members:new Map(),start:0,winner:'',podium:[],end:0,done:false})
  }
  let r=rooms.get(code)
  if(!r)return {error:'Room not found or expired'}
@@ -42,21 +46,27 @@ function game(b){
  p.seen=now
  let host=m.keys().next().value===token
  if(action==='stake'&&(!r.start||r.done)&&[0,250,500,1000].includes(b.bet))p.stake=b.bet
- if(host&&(!r.start||r.done)&&['track','race'].includes(action)&&[0,1,2].includes(b.track))r.track=b.track
- const route=courses[r.track]
+ if(host&&(!r.start||r.done)&&['track','race'].includes(action)&&Number.isInteger(b.track)&&b.track>=0&&b.track<3+roads.length)r.track=b.track
+ const road=roads[r.track-3],route=courses[r.track]||[]
  if(action==='race'&&host&&m.size>1&&(!r.start||r.done)){
-  r.start=now+5000;r.end=r.start+[180000,240000,420000][r.track];r.winner='';r.podium=[];r.done=false
+  r.start=now+5000;r.end=r.start+(road?Math.max(240000,road.length*65):[180000,240000,420000][r.track]);r.winner='';r.podium=[];r.done=false
   for(let q of m.values()){
-   q.bet=q.stake;q.stake=0;q.place=q.gate=0;q.X=q.slot%2?3:-3;q.Z=222-Math.floor(q.slot/2)*8;q.a=0
+   q.metres=0;q.lane=[0,-.95,.95,-.48,.48][q.slot];q.bet=q.stake;q.stake=0;q.place=q.gate=0;q.X=q.slot%2?3:-3;q.Z=222-Math.floor(q.slot/2)*8;q.a=0
   }
  }
  if(action==='stop'&&host&&r.start)r.done=true
  if(r.start&&now>=r.end)r.done=true
- if(action==='sync'&&(!r.start||r.done||b.start===r.start&&now>=r.start)&&[b.X,b.Z,b.a].every(Number.isFinite)&&Math.max(Math.abs(b.X),Math.abs(b.Z))<3200){
-  Object.assign(p,{X:b.X,Z:b.Z,a:b.a})
+ const onRoad=road&&r.start&&!r.done
+ if(onRoad&&action==='sync'&&b.start===r.start&&now>=r.start&&!p.place&&Number.isFinite(b.metres)&&Number.isFinite(b.lane)){
+  p.metres=Math.min(road.length,Math.max(0,b.metres))
+  p.lane=Math.min(1.08,Math.max(-1.08,b.lane))
+  p.gate=Math.min(road.checkpoints,Math.floor(p.metres*(road.checkpoints+1)/road.length+1e-8))
+ }
+ if(action==='sync'&&(!r.start||r.done||b.start===r.start&&now>=r.start)&&(onRoad||([b.X,b.Z,b.a].every(Number.isFinite)&&Math.max(Math.abs(b.X),Math.abs(b.Z))<3200))){
+  if(!onRoad)Object.assign(p,{X:b.X,Z:b.Z,a:b.a})
   if(r.start&&!r.done&&!p.place){
-   let [x,z]=route[p.gate]
-   if(Math.hypot(p.X-x,p.Z-z)<16&&++p.gate===route.length){
+   let [x,z]=route[p.gate]||[]
+   if(onRoad?p.metres>=road.length:(Math.hypot(p.X-x,p.Z-z)<16&&++p.gate===route.length)){
     p.place=r.podium.length+1
     let file=memberFiles.get(p)
     if(file){
@@ -72,7 +82,7 @@ function game(b){
   }
  }
  if(r.start&&[...m.values()].every(q=>q.place))r.done=true
- return {track:r.track,privateRoom:r.privateRoom,token,code,host,slot:p.slot,start:r.start,now,winner:r.winner,route,podium:r.podium,done:r.done,end:r.end,players:[...m.values()].map(({seen,...v})=>v)}
+ return {road,track:r.track,privateRoom:r.privateRoom,token,code,host,slot:p.slot,start:r.start,now,winner:r.winner,route,podium:r.podium,done:r.done,end:r.end,players:[...m.values()].map(({seen,...v})=>v)}
 }
 const path=require('node:path'),sessions=new Map(),attempts=new Map()
 const dataDir=process.env.SAVE_DIR||path.join(__dirname,'player-saves')

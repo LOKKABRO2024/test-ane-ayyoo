@@ -408,6 +408,7 @@ function sprintHud(){
  if(!team.done){
  const order=team.players.slice().sort((a,b)=>{
  if(a.place||b.place)return (a.place||99)-(b.place||99)
+ if(roadSession)return b.metres-a.metres
  if(a.gate!==b.gate)return b.gate-a.gate
  const [gx,gz]=team.route[a.gate]
  return Math.hypot(a.X-gx,a.Z-gz)-Math.hypot(b.X-gx,b.Z-gz)
@@ -415,6 +416,7 @@ function sprintHud(){
  rankBox.textContent='POS '+(order.indexOf(p)+1)+' / '+order.length
  loot.textContent=trackLabels[team.track||0].split(' · ')[0]
  }
+ if(roadSession&&!team.done&&!p.place&&d>=events[race][1])hud.textContent='FINISH · Confirming place…'
  if(!team.done)timer.textContent=Math.max(0,Math.ceil((team.end-team.now)/1000))+' s'
  if(p.place)hud.textContent='FINISHED · '+ord(p.place)
  else if(team.done)hud.textContent='SPRINT OVER'
@@ -455,7 +457,7 @@ async function apiRoom(body){
 function openCrew(){
  if(!live)return alert('Multiplayer requires WebGL.')
  if(team){crewPanel();return}
- sheetContent.innerHTML='<div class="line"><h2>Multiplayer</h2><button onclick="sheet.close()">✕</button></div><small>COLOMBO / 2–5 DRIVERS</small><p>Create a race room and invite up to four friends. The host picks a track and starts the race for everyone. Only your driver name, paint and driving data are shared.</p>'+(remoteToken?'<label><input type="checkbox" id="membersOnly"> Require signed-in drivers</label>':'')+'<button class="cta" id="hostRoom"  onclick="joinCrew(true)">CREATE RACE ROOM</button><input id="inviteCode" placeholder="6-character invite code" maxlength="6"><button class="cta" id="joinRoom" onclick="joinCrew(false)">JOIN ROOM</button><p id="netMsg"></p>'
+ sheetContent.innerHTML='<div class="line"><h2>Multiplayer</h2><button onclick="sheet.close()">✕</button></div><small>COLOMBO / 2–5 DRIVERS</small><p>Create a race room and invite up to four friends. Choose from 100 solo tracks and 3 city races. The host starts the race for everyone. Only your driver name, paint and driving data are shared.</p>'+(remoteToken?'<label><input type="checkbox" id="membersOnly"> Require signed-in drivers</label>':'')+'<button class="cta" id="hostRoom"  onclick="joinCrew(true)">CREATE RACE ROOM</button><input id="inviteCode" placeholder="6-character invite code" maxlength="6"><button class="cta" id="joinRoom" onclick="joinCrew(false)">JOIN ROOM</button><p id="netMsg"></p>'
  sheet.showModal();inviteCode.value=roomInvite.slice(0,6)
  if(location.protocol==='file:'){netMsg.textContent='For multiplayer, extract the ZIP and run node server.cjs. Open the printed address in your browser.';hostRoom.disabled=joinRoom.disabled=true}
 }
@@ -465,17 +467,44 @@ async function joinCrew(host){
  if(!host&&!/^[0-9A-F]{6}$/.test(code))return el.textContent='Enter a six-character invite code.'
  roomBusy=true;el.textContent='Connecting…'
  try{
- let r=await apiRoom({action:host?'create':'join',code,privateRoom:!!document.getElementById('membersOnly')?.checked,name:profile.name||'Guest',color:profile.paint})
+ let r=await apiRoom({action:host?'create':'join',roadReady:true,code,privateRoom:!!document.getElementById('membersOnly')?.checked,name:profile.name||'Guest',color:profile.paint})
  if(r.error)return el.textContent=r.error
  team=r;roundID=r.start;paid=true;betResult='';pendingBet=0;netError='';crewPanel();syncCrew(++netEpoch)
  }catch(e){el.textContent='Room service unavailable. Check your connection or retry after the server wakes up.'}finally{roomBusy=false}
 }
 const trackLabels=['Lotus Sprint · 6 gates','Harbour Run · 12 gates','Colombo Grand Prix · 25 gates']
+let roadSession=false
+function roadGrid(){
+ sheet.close()
+ city=null;cityButtons.hidden=true;walkHUD(false)
+ activity=0;race=team.track-3;tab=0;roadSession=true
+ if(mode==='paused')mode='home'
+ start()
+ countdown=0;crewBadge.hidden=false
+ x=teamMe().lane??0
+ d=v=0;nitro=75;shield=2
+ traffic=[]
+ for(let j=0;j*155+190<events[race][1];j++)
+  traffic.unshift({z:190+j*155,l:(j*2+race)%3-1,color:['#e6c482','#478583','#607298'][j%3],model:[0,1,2,5][j%4]})
+ rivals=[]
+ updateRoadPeers()
+}
+function updateRoadPeers(){
+ rivals=team.players.filter(p=>p.slot!==team.slot).map((p,i)=>({
+ name:p.name,color:p.color,z:p.metres||0,l:p.lane||0,v:0,steer:0,finish:p.place,model:[1,2,5,6][i]}))
+}
 let selectedCourse=0
 function crewPanel(){
  selectedCourse=team.track||0
  sheetContent.innerHTML='<div class="line"><h2>Multiplayer race</h2><button onclick="leaveCrew()">Leave room</button></div><small>INVITE CODE '+(team.privateRoom?' · ACCOUNTS ONLY':'')+'</small><div class="line"><b id="roomCode">'+team.code+'</b><button onclick="copyInvite(this)">Copy code</button></div><p id="roomState"></p><label>Race track<select id="coursePick" onchange="selectedCourse=+this.value;netAction=&quot;track&quot;"></select></label><button class="cta" id="crewRace" onclick="netAction=raceLive()?&quot;stop&quot;:&quot;race&quot;">START RACE</button><div id="roomList"></div><div id="stakeWrap"><label>Bet on yourself to win · LKR<select id="stakeChoice" onchange="pendingBet=+this.value;netAction=&quot;stake&quot;"></select></label><p>Optional in-game credits. First place returns twice your stake. Other finishes and leaving lose the stake. Podium bonuses are 3,000 / 1,800 / 1,000 LKR.</p></div><button class="outlineX" id="crewDrive" onclick="rideCrew()">FREE ROAM</button>'
- coursePick.innerHTML=trackLabels.map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')
+ if(trackLabels.length===3)for(let [i,e] of events.entries())trackLabels.push(String(i+1).padStart(3,'0')+'  '+e[0]+' · '+(e[1]/1000).toFixed(2)+' km · '+e[5]+' CP')
+ coursePick.innerHTML=''
+ for(let start of [3,28,53,78,0]){
+  const group=document.createElement('optgroup')
+  group.label=start?'Solo tracks · '+(start-2)+'–'+(start+22):'Open city races'
+  for(let i=start;i<start+(start?25:3);i++)group.append(new Option(trackLabels[i],String(i)))
+  coursePick.append(group)
+ }
  coursePick.value=selectedCourse
  stakeChoice.innerHTML=[0,250,500,1000].map(n=>'<option '+(n===teamMe().stake?'selected ':'')+(n>profile.cash?'disabled ':'')+'value="'+n+'">'+(n||'No bet')+'</option>').join('')
  if(!sheet.open)sheet.showModal()
@@ -497,38 +526,45 @@ function updateCrew(){
  crewRace.disabled=!team.host||waiting&&!liveRace
  crewRace.textContent=liveRace?(team.host?'END RACE':'RACE IN PROGRESS'):waiting?'WAITING FOR A SECOND DRIVER':team.host?'START RACE':'WAITING FOR HOST TO START'
  crewDrive.textContent=liveRace?'RETURN TO RACE':'FREE ROAM'
- if(!liveRace&&!netError)roomState.textContent=(team.done?(podiumText()||'Race ended')+' · ':'')+(waiting?'Share the invite code to race.':team.host?'Choose a track and start the race.':'Stay here. The host will start the race for everyone.')
+ if(!liveRace&&!netError)roomState.textContent=(team.done?(podiumText()||'Race ended')+' · ':'')+(waiting?'Share the invite code to race.':team.host?'Choose any solo track or city race, then press Start Race.':'Stay here. The host will start the race for everyone.')
 
 }
 function rideCrew(){
  sheet.close()
+ if(roadSession&&raceLive()){if(mode==='paused')show('run');return}
+ if(roadSession){roadSession=false;if(mode==='paused')mode='home'}
  if(!city){cityReturn=null;enterCity();Object.assign(city,{X:teamMe().X,Z:teamMe().Z,a:teamMe().a})}
  else if(mode==='paused')start()
  crewBadge.hidden=false
 }
 function leaveCrew(send=true){
  if(!team)return
- let {token,code}=team;team=null;netEpoch++;clearTimeout(netTimer);netAction=''
+ let wasRoad=roadSession;roadSession=false;let {token,code}=team;team=null;netEpoch++;clearTimeout(netTimer);netAction=''
  if(send)apiRoom({action:'leave',token,code}).catch(()=>{})
  crewBadge.hidden=true;sheet.close()
- if(city)show('home')
+ if(city||wasRoad&&mode!=='home')show('home')
 }
-sheet.addEventListener('cancel',e=>{if(team){e.preventDefault();if(city)rideCrew();else leaveCrew()}})
+sheet.addEventListener('cancel',e=>{if(team){e.preventDefault();if(city||roadSession&&raceLive())rideCrew();else leaveCrew()}})
 addEventListener('pagehide',()=>{if(team)navigator.sendBeacon(window.RX_API+'/room',new Blob([JSON.stringify({action:'leave',token:team.token,code:team.code})],{type:'application/json'}))})
 async function syncCrew(epoch){
  if(epoch!==netEpoch||!team)return
  let action=netAction||'sync';netAction=''
  try{
- let r=await apiRoom({action,track:selectedCourse,bet:pendingBet,code:team.code,token:team.token,start:team.start,X:city?.X,Z:city?.Z,a:city?.a})
+ let r=await apiRoom({action,track:selectedCourse,bet:pendingBet,code:team.code,token:team.token,start:team.start,metres:roadSession?d:undefined,lane:roadSession?x:undefined,X:city?.X,Z:city?.Z,a:city?.a})
  if(epoch!==netEpoch)return
  if(r.error){leaveCrew(false);alert(r.error);return}
  let reset=r.start&&r.start!==team.start
  team=r;netError=''
  settleCrew(r)
- if(reset&&!r.done){rideCrew();city.task=null;Object.assign(city,{X:teamMe().X,Z:teamMe().Z,a:0});v=lean=d=yawRate=slip=0;nitro=75}
+ if(reset&&!r.done&&r.road){roadGrid()}
+ else if(reset&&!r.done){roadSession=false;rideCrew();city.task=null;Object.assign(city,{X:teamMe().X,Z:teamMe().Z,a:0});v=lean=d=yawRate=slip=0;nitro=75}
+ if(roadSession){
+  updateRoadPeers()
+  if(r.done&&!sheet.open)crewPanel()
+ }
  sprintTime=performance.now()+r.start-r.now
  }catch{netError='Reconnecting…'}
- if(epoch===netEpoch){updateCrew();netTimer=setTimeout(()=>syncCrew(epoch),netError?1000:city?85:340)}
+ if(epoch===netEpoch){updateCrew();netTimer=setTimeout(()=>syncCrew(epoch),netError?1000:city||roadSession?85:340)}
 }
 
 let city=null,cityReturn=null
@@ -1331,6 +1367,7 @@ function grid(){
 }
 function opponents(dt,len){
  for(let a of traffic)a.z+=13*dt
+ if(roadSession)return
  for(let [i,r] of rivals.entries()){
  if(r.finish){r.z+=dt*r.v;continue}
  r.cool-=dt
@@ -1420,6 +1457,7 @@ function onFoot(dt,turn){
 }
 
 function drive(dt,len){
+ if(roadSession&&(team.done||teamMe().place||d>=len||performance.now()<sprintTime)){v=0;return}
  climate(dt);let grip=(1-.27*wetRoad)*(conditions()===4?.84:1)
  let turn=stick||Number(!!(keys.arrowright||keys.d))-Number(!!(keys.arrowleft||keys.a))
  if(city?.park){onFoot(dt,turn);updateTraffic(city);return}
@@ -1655,7 +1693,7 @@ function show(m){
  }
  if(m==='win'){if(place===1)profile.firsts=(profile.firsts||0)+1;cr=Math.round(cr*[0,1.5,1.25,1.1,1][place]);profile.xp+=earned;profile.cash+=cr;profile.times[race]=profile.courseBest[race]=Math.min(elapsed,profile.courseBest[race]||Infinity);save()}
  eventname.textContent=name;result.textContent={win:place===1?'Victory':ord(place)+' place',paused:'Paused',crash:'Crashed',lost:'Time up'}[m]
- summary.textContent=ord(place)+' / 4 · CP '+cpPassed()+'/'+cpTotal()+' · '+Math.floor(d)+' m / '+len+' m · '+timeStr(elapsed)+(m==='win'?' · +'+num(cr)+' LKR · '+xpLabel+' · LV '+level()+' · Best '+timeStr(profile.times[race]):'')
+ summary.textContent=(roadSession?'Multiplayer':ord(place)+' / 4')+' · CP '+cpPassed()+'/'+cpTotal()+' · '+Math.floor(d)+' m / '+len+' m · '+timeStr(elapsed)+(m==='win'?' · +'+num(cr)+' LKR · '+xpLabel+' · LV '+level()+' · Best '+timeStr(profile.times[race]):'')
  go.textContent=m==='paused'?'RESUME':'RACE AGAIN'
  if(m==='win'){
  if(profile.times.filter(Boolean).length===100)summary.textContent+=' · Series complete!'
@@ -1667,7 +1705,7 @@ function show(m){
 }
 const limit=()=>events[race][1]/(32+3.25*difficulty())+3
 function start(){
- if(!activity&&!accessible(race))return
+ if(!roadSession&&!activity&&!accessible(race))return
  if(tab===3||!canDrive(profile.car))return
  audioStart();if(audio?.state==='suspended')audio.resume()
  if(mode!=='paused'){
