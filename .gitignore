@@ -1,0 +1,4 @@
+player-saves/
+.env
+*.pem
+node_modules/

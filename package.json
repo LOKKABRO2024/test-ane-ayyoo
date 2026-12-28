@@ -1,0 +1,1 @@
+{"name":"street-legends","private":true,"engines":{"node":"22.x"},"scripts":{"start":"node server.cjs"}}
