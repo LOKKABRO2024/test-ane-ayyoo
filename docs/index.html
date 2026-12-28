@@ -4,11 +4,10 @@
 <h1>STREET LEGENDS</h1><progress max=4 value=0></progress><p id=msg>Loading Colombo…</p>
 <script>
 (async()=>{
- const API = "https://YOUR-SERVICE.onrender.com"
- const offline=API.includes("YOUR-SERVICE")
- const url=new URL(offline?location.href:API)
+ const API = "https://racing-x-street-legends.onrender.com"
+ const url=new URL(API)
  if(url.protocol!=='https:' && url.hostname!=='127.0.0.1') throw Error('Use an HTTPS game server.')
- window.RX_API=offline?new URL("./",location.href).href.slice(0,-1):url.origin
+ window.RX_API=url.origin
  const parts=await Promise.all([0,1,2,3].map(async i=>{
   const r=await fetch('./game'+i+'.bin')
   if(!r.ok)throw Error('Game file missing. Check the docs folder.')
@@ -17,7 +16,6 @@
   return bytes
  }))
  let game=await new Blob(parts).text()
- if(offline)game=game.replace("function openCrew(){","function openCrew(){alert('Multiplayer is waiting for the game server. Solo play is available.');return;").replace("if(location.protocol!=='file:')fetch(","if(false)fetch(")
  document.open()
  document.write(game)
  document.close()
