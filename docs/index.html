@@ -5,9 +5,10 @@
 <script>
 (async()=>{
  const API = "https://YOUR-SERVICE.onrender.com"
- const url=new URL(API)
+ const offline=API.includes("YOUR-SERVICE")
+ const url=new URL(offline?location.href:API)
  if(url.protocol!=='https:' && url.hostname!=='127.0.0.1') throw Error('Use an HTTPS game server.')
- window.RX_API=url.origin
+ window.RX_API=offline?new URL("./",location.href).href.slice(0,-1):url.origin
  const parts=await Promise.all([0,1,2,3].map(async i=>{
   const r=await fetch('./game'+i+'.bin')
   if(!r.ok)throw Error('Game file missing. Check the docs folder.')
@@ -15,8 +16,8 @@
   document.querySelector('progress').value++
   return bytes
  }))
- const game=await new Blob(parts).text()
- if(API.includes("YOUR-SERVICE"))throw Error('Set the game server address in docs/index.html first.')
+ let game=await new Blob(parts).text()
+ if(offline)game=game.replace("function openCrew(){","function openCrew(){alert('Multiplayer is waiting for the game server. Solo play is available.');return;").replace("if(location.protocol!=='file:')fetch(","if(false)fetch(")
  document.open()
  document.write(game)
  document.close()
